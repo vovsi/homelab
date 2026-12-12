@@ -28,6 +28,7 @@ scripts/start.sh          валидация → создание директо
 scripts/stop.sh           дамп БД → down → sync → diskutil eject (только ssd)
 scripts/update.sh         pull → up -d → prune → уведомление с версией
 scripts/install-automations.sh  LaunchAgent + .app + Quick Actions (+ --uninstall)
+scripts/watch-launcher.c  нативный лаунчер watcher'а (обход TCC для внешнего тома)
 ```
 
 ## Ключевая механика: пути хранилища
@@ -97,6 +98,17 @@ PostgreSQL **не работает на bind-mount в Docker Desktop на macOS*
   решает, поднимать стек или гасить; `StartInterval` — самопочинка после сна и
   перезагрузки. `ThrottleInterval` защищает от дребезга, `with_lock` — от
   параллельных запусков (на одно подключение событий прилетает несколько).
+- launchd запускает watcher **не голым `/bin/bash`**, а через
+  `Immich Volume Watch.app` (нативный лаунчер `scripts/watch-launcher.c`,
+  собирается `clang` в `make install`, ad-hoc подпись). TCC запрещает bash от
+  launchd доступ к внешнему тому (`ls: Operation not permitted`), а дочернему
+  процессу .app — разрешает. Лаунчер делает `posix_spawn`, не `exec`, и не
+  содержит путей — иначе меняется cdhash и выданное разрешение теряется.
+  Проверено на этом проекте.
+- `lib.sh` дополняет `PATH` (`/usr/local/bin` и т.п.): у launchd и Quick
+  Actions PATH минимальный, без `docker`.
+- На подключение диска (не на тик самопочинки) watcher зовёт `start.sh --open`
+  — открыть галерею в браузере; отключается `OPEN_ON_CONNECT=false`.
 - Docker Desktop watcher поднимает сам (`ensure_docker` → `open -ga Docker` и
   ожидание демона), поэтому автозапуск Docker при логине включать не нужно:
   без диска контейнеры и не понадобятся.

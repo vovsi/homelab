@@ -8,12 +8,19 @@
 #
 #  Флаг --if-ssd-present: тихий режим для watcher (не ругается, если диск
 #  не подключён — просто ничего не делает).
+#  Флаг --open: открыть галерею в браузере, когда API ответит.
 # ==========================================================================
 
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib.sh"
 
 QUIET_IF_ABSENT=0
-[[ "${1:-}" == "--if-ssd-present" ]] && QUIET_IF_ABSENT=1
+OPEN_BROWSER=0
+for arg in "$@"; do
+  case "${arg}" in
+    --if-ssd-present) QUIET_IF_ABSENT=1 ;;
+    --open)           OPEN_BROWSER=1 ;;
+  esac
+done
 
 load_env
 resolve_storage
@@ -73,6 +80,7 @@ if [[ ${READY} -eq 1 ]]; then
   echo "   С iPhone : http://${IP}:${PORT}"
   echo "   Данные   : ${STORAGE_ROOT}"
   notify "Immich запущен" "http://${IP}:${PORT} · хранилище: ${STORAGE_TYPE}"
+  (( OPEN_BROWSER )) && { open "http://localhost:${PORT}" >/dev/null 2>&1 || true; }
 else
   c_ylw "⚠️  Контейнеры подняты, но API ещё не отвечает (первый запуск может занять пару минут)."
   notify "Immich стартует" "API пока не отвечает. Проверь: make logs"

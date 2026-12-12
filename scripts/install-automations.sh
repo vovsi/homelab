@@ -20,6 +20,10 @@ AGENT_LABEL="com.homelab.immich.volumewatch"
 AGENT_PLIST="${HOME}/Library/LaunchAgents/${AGENT_LABEL}.plist"
 SUPPORT_DIR="${STATE_DIR}"   # задан в lib.sh
 WATCHER="${SUPPORT_DIR}/volume-watch.sh"
+# Нативная обёртка watcher'а: голому bash из launchd TCC не даёт доступ к
+# съёмным томам, а процессу, порождённому .app, — даёт (см. watch-launcher.c).
+WATCH_APP="${SUPPORT_DIR}/Immich Volume Watch.app"
+WATCH_BIN="${WATCH_APP}/Contents/MacOS/immich-volume-watch"
 APPS_DIR="${HOME}/Applications"
 SERVICES_DIR="${HOME}/Library/Services"
 START_APP="${APPS_DIR}/Immich Start.app"
@@ -34,6 +38,7 @@ uninstall_all() {
   c_ylw "Удаляю автоматизации ..."
   launchctl bootout "gui/$(id -u)/${AGENT_LABEL}" 2>/dev/null || true
   rm -f "${AGENT_PLIST}"
+  tccutil reset All "${AGENT_LABEL}" >/dev/null 2>&1 || true
   rm -rf "${SUPPORT_DIR}" "${START_APP}" "${STOP_APP}" "${START_WF}" "${STOP_WF}"
   defaults delete pbs NSServicesStatus 2>/dev/null || true
   /System/Library/CoreServices/pbs -flush 2>/dev/null || true
@@ -48,6 +53,50 @@ resolve_storage
 # ==========================================================================
 #  1. Watcher + LaunchAgent на /Volumes
 # ==========================================================================
+# Собирает Immich Volume Watch.app с нативным лаунчером. Без него launchd
+# запускает /bin/bash, которому TCC запрещает читать внешний том, и watcher
+# считает диск мёртвым. Бинарник не зависит от путей, поэтому при переустановке
+# получается тот же cdhash и выданное разрешение сохраняется.
+build_watch_app() {
+  if ! xcrun --find clang >/dev/null 2>&1; then
+    c_ylw "⚠️  Нет clang (xcode-select --install) — watcher без .app-обёртки не увидит внешний диск"
+    return 1
+  fi
+
+  rm -rf "${WATCH_APP}"
+  mkdir -p "${WATCH_APP}/Contents/MacOS"
+  xcrun clang -Os -o "${WATCH_BIN}" "${PROJECT_DIR}/scripts/watch-launcher.c" \
+    || { c_ylw "⚠️  Не удалось собрать лаунчер watcher'а"; return 1; }
+
+  cat > "${WATCH_APP}/Contents/Info.plist" <<AEOF
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleIdentifier</key>
+    <string>${AGENT_LABEL}</string>
+    <key>CFBundleName</key>
+    <string>Immich Volume Watch</string>
+    <key>CFBundleExecutable</key>
+    <string>$(basename "${WATCH_BIN}")</string>
+    <key>CFBundlePackageType</key>
+    <string>APPL</string>
+    <key>CFBundleVersion</key>
+    <string>1</string>
+    <key>LSUIElement</key>
+    <true/>
+    <key>NSRemovableVolumesUsageDescription</key>
+    <string>Нужен доступ к внешнему диску, чтобы запускать Immich при его подключении.</string>
+</dict>
+</plist>
+AEOF
+  plutil -lint "${WATCH_APP}/Contents/Info.plist" >/dev/null || die "Некорректный Info.plist ${WATCH_APP}"
+  codesign -f -s - --identifier "${AGENT_LABEL}" "${WATCH_APP}" >/dev/null 2>&1 \
+    || { c_ylw "⚠️  Не удалось подписать ${WATCH_APP}"; return 1; }
+
+  c_grn "✅ Собран ${WATCH_APP}"
+}
+
 install_agent() {
   mkdir -p "${SUPPORT_DIR}" "${HOME}/Library/LaunchAgents"
 
@@ -128,7 +177,12 @@ if (( AVAILABLE )); then
 
   log "диск \${VOL} доступен — поднимаю Immich"
   ensure_docker "\${DOCKER_WAIT_TIMEOUT:-240}"
-  "\${PROJECT_DIR}/scripts/start.sh" --if-ssd-present
+
+  # Галерею открываем только на подключение диска, а не на самопочинку
+  # по таймеру (рестарт Docker, пробуждение) — иначе браузер всплывает сам.
+  START_ARGS=(--if-ssd-present)
+  [[ "\${PREV}" != "1" && "\${OPEN_ON_CONNECT:-true}" == "true" ]] && START_ARGS+=(--open)
+  "\${PROJECT_DIR}/scripts/start.sh" "\${START_ARGS[@]}"
 else
   # Состояние не изменилось и диска по-прежнему нет — выходим до обращения
   # к Docker: иначе тик раз в минуту впустую дёргает docker compose ps.
@@ -148,6 +202,12 @@ fi
 WEOF
   chmod +x "${WATCHER}"
 
+  local launcher_args="        <string>/bin/bash</string>"
+  if build_watch_app; then
+    launcher_args="        <string>${WATCH_BIN}</string>
+${launcher_args}"
+  fi
+
   cat > "${AGENT_PLIST}" <<PEOF
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -157,7 +217,7 @@ WEOF
     <string>${AGENT_LABEL}</string>
     <key>ProgramArguments</key>
     <array>
-        <string>/bin/bash</string>
+${launcher_args}
         <string>${WATCHER}</string>
     </array>
     <key>WatchPaths</key>

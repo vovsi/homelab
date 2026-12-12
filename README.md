@@ -138,7 +138,8 @@ volumes), so an existing library is carried over with
 
 - **Plug the cable in** → the LaunchAgent sees the new volume in `/Volumes`,
   waits for it to mount, starts Docker Desktop if needed and calls `start.sh`.
-  Open `http://localhost:2283` and the gallery is there.
+  Once the API answers, `http://localhost:2283` opens in the browser
+  (`OPEN_ON_CONNECT=false` in `.env` turns that off).
 - **Want to disconnect** → `⌃⌥⌘O` (or `make stop`): the database is dumped onto
   the drive, containers stop, buffers are flushed and the disk is ejected via
   `diskutil eject`. The "Диск извлечён" notification means the cable is safe to
@@ -156,6 +157,12 @@ volumes), so an existing library is carried over with
   every `WATCH_INTERVAL` seconds, so the stack comes back after a reboot or sleep.
 
 Watcher log: `make watch-log`.
+
+The watcher runs through `Immich Volume Watch.app` (built by `make install` from
+`scripts/watch-launcher.c`, needs `clang` from Xcode CLI Tools): macOS does not
+let `/bin/bash` started by launchd read an external volume, but it does let a
+process started by an app. If macOS asks whether "Immich Volume Watch" may
+access a removable volume, allow it.
 
 ---
 

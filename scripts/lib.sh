@@ -6,6 +6,10 @@
 
 set -euo pipefail
 
+# launchd и Quick Actions запускают скрипты с PATH=/usr/bin:/bin:/usr/sbin:/sbin,
+# где нет docker (и его credential helpers) — добавляем стандартные места.
+export PATH="/usr/local/bin:/opt/homebrew/bin:/Applications/Docker.app/Contents/Resources/bin:${HOME}/.orbstack/bin:${PATH}"
+
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"
 ENV_FILE="${PROJECT_DIR}/.env"
