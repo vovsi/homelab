@@ -20,6 +20,17 @@ for arg in "$@"; do
   esac
 done
 
+# Volume is held only by Docker Desktop's VM, and only through read-only handles.
+# docker_vm_only_reads <том>
+docker_vm_only_reads() {
+  local holders
+  holders="$(lsof -Fcpa +D "$1" 2>/dev/null)" || true
+  [[ -n "${holders}" ]] || return 1
+  # Process names (c…) must all be the Virtualization VM; access modes (a…) must all be r.
+  ! printf '%s\n' "${holders}" | grep '^c' | grep -qv '^ccom.apple.Virtualization' \
+    && ! printf '%s\n' "${holders}" | grep '^a' | grep -qv '^ar$'
+}
+
 load_env
 resolve_storage
 require_docker
@@ -60,7 +71,20 @@ if [[ "${STORAGE_TYPE}" == "ssd" && ${NO_EJECT} -eq 0 ]]; then
   sync; sleep 2
 
   c_ylw "⏏️  Извлекаю ${VOL} ..."
+  WHOLE="$(diskutil info "${VOL}" 2>/dev/null | awk -F': *' '/Part of Whole/ {print $2; exit}')"
   if diskutil eject "${VOL}" >/dev/null 2>&1; then
+    EJECTED=1
+  elif docker_vm_only_reads "${VOL}" && [[ -n "${WHOLE}" ]]; then
+    # Docker Desktop's VM keeps read-only handles to the shared folder after the
+    # containers are gone; nothing writes there any more, so a forced unmount is safe.
+    c_dim "Диск держит только VM Docker (на чтение) — отмонтирую принудительно ..."
+    diskutil unmountDisk force "${WHOLE}" >/dev/null 2>&1 && diskutil eject "${WHOLE}" >/dev/null 2>&1 \
+      && EJECTED=1 || EJECTED=0
+  else
+    EJECTED=0
+  fi
+
+  if [[ ${EJECTED} -eq 1 ]]; then
     c_grn "✅ Диск безопасно извлечён — можно отсоединять кабель"
     notify "Immich остановлен" "Диск извлечён — можно отключать кабель"
   else
