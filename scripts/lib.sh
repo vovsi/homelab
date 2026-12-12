@@ -164,6 +164,28 @@ ensure_docker() {
 
 dc() { docker compose --project-directory "${PROJECT_DIR}" "$@"; }
 
+# LD_PRELOAD-шим для immich-server (см. shim/statfs-fix.c): без него Immich
+# показывает ёмкость диска в 256 раз больше реальной. Собирается один раз
+# в одноразовом контейнере из образа immich-server — glibc совпадает.
+# Контейнер без .so не стартует (create_host_path: false), поэтому вызывать
+# перед каждым 'dc up'.
+STATFS_SHIM_SRC="${PROJECT_DIR}/shim/statfs-fix.c"
+STATFS_SHIM_SO="${PROJECT_DIR}/shim/statfs-fix.so"
+ensure_statfs_shim() {
+  [[ -f "${STATFS_SHIM_SO}" && "${STATFS_SHIM_SO}" -nt "${STATFS_SHIM_SRC}" ]] && return 0
+
+  c_dim "Собираю statfs-шим для immich-server (один раз, ~1 мин) ..."
+  docker run --rm --entrypoint /bin/sh \
+    -v "${PROJECT_DIR}/shim:/shim" \
+    "ghcr.io/immich-app/immich-server:${IMMICH_VERSION:-release}" -c '
+      set -e
+      apt-get update -qq >/dev/null
+      apt-get install -y -qq --no-install-recommends gcc libc6-dev >/dev/null
+      gcc -shared -fPIC -O2 -Wall -o /shim/statfs-fix.so /shim/statfs-fix.c -ldl
+    ' >/dev/null 2>&1 || die "Не удалось собрать ${STATFS_SHIM_SO}"
+  c_grn "✅ statfs-шим собран"
+}
+
 # Есть ли поднятые контейнеры проекта
 stack_running() {
   [[ -n "$(dc ps --quiet --status running 2>/dev/null)" ]]

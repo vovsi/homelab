@@ -29,7 +29,24 @@ scripts/stop.sh           дамп БД → down → sync → diskutil eject (т
 scripts/update.sh         pull → up -d → prune → уведомление с версией
 scripts/install-automations.sh  LaunchAgent + .app + Quick Actions (+ --uninstall)
 scripts/watch-launcher.c  нативный лаунчер watcher'а (обход TCC для внешнего тома)
+shim/statfs-fix.c         LD_PRELOAD-шим immich-server: f_bsize = f_frsize (.so не в git)
 ```
+
+## Ёмкость диска в Immich («Хранилище»)
+
+Immich считает место как `blocks * bsize` из Node `fs.statfs`. Docker Desktop
+ломает это дважды:
+
+1. При общей папке `/Volumes` целиком statfs отдаёт **внутренний диск Mac**.
+   Лечится вручную в Docker Desktop → File sharing: `/Volumes/External` вместо
+   `/Volumes` (это настройка Docker Desktop, не проекта).
+2. VirtioFS отдаёт `f_bsize = 1 МиБ` при блоках в `f_frsize = 4 КиБ` →
+   ×256. Лечит `shim/statfs-fix.c` через `LD_PRELOAD` в `immich-server`.
+   `.so` собирает `ensure_statfs_shim()` (lib.sh) в одноразовом контейнере из
+   образа immich-server (совпадает glibc) — это не сборка образа, `build:` в
+   compose по-прежнему запрещён. Bind `.so` с `create_host_path: false`, поэтому
+   любой новый путь к `dc up` обязан сначала вызвать `ensure_statfs_shim`.
+   Проверено на этом проекте.
 
 ## Ключевая механика: пути хранилища
 

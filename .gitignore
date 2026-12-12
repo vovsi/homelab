@@ -23,3 +23,6 @@ ImmichData/
 .idea/
 .vscode/
 *.swp
+
+# Собираемый statfs-шим (см. shim/statfs-fix.c)
+shim/*.so

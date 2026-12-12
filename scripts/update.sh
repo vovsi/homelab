@@ -21,6 +21,8 @@ BEFORE="$(dc images --quiet 2>/dev/null | sort | md5 || true)"
 c_ylw "⬇️  Тяну свежие образы ..."
 dc pull || die "Не удалось скачать образы (проверь интернет)"
 
+ensure_statfs_shim
+
 c_ylw "♻️  Перезапускаю сервисы ..."
 dc up -d --remove-orphans || die "Не удалось перезапустить стек"
 

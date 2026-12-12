@@ -59,6 +59,8 @@ done
 [[ -w "${STORAGE_ROOT}" ]] || die "Нет прав на запись в ${STORAGE_ROOT}"
 
 # --------------------------------------------------------------- запуск
+ensure_statfs_shim
+
 c_ylw "🚀 Поднимаю Immich (${STORAGE_TYPE}) ..."
 dc up -d --remove-orphans || die "docker compose up завершился с ошибкой. Логи: make logs"
 

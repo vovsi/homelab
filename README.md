@@ -134,6 +134,20 @@ The `local` and `ssd` modes have **independent databases** (separate named
 volumes), so an existing library is carried over with
 `make backup-db` → `make restore-db FILE=...`, not by copying volume directories.
 
+### Correct free space in Immich's "Storage" widget
+
+Two Docker Desktop quirks break the numbers there; both are handled:
+
+1. **Wrong disk.** With the default file sharing (`/Volumes` as a whole) the
+   container sees the size of the Mac's internal disk. Fix, once, by hand:
+   Docker Desktop → Settings → Resources → File sharing → replace `/Volumes`
+   with `/Volumes/External` → Apply & restart.
+2. **256× too large.** Docker reports a 1 MiB block size while counting blocks
+   in 4 KiB, and Immich multiplies by the block size. `immich-server` loads a
+   tiny `LD_PRELOAD` shim (`shim/statfs-fix.c`) that corrects the block size.
+   `make start` / `make update` build it once in a throwaway container from the
+   immich-server image; Immich itself is not rebuilt.
+
 ### What happens with the drive automatically
 
 - **Plug the cable in** → the LaunchAgent sees the new volume in `/Volumes`,
@@ -259,6 +273,7 @@ To see actual consumption: `make status`.
 | Port 2283 is busy | Change `IMMICH_PORT` in `.env` and run `make restart` |
 | The drive keeps disappearing from `/Volumes` | A bus-powered HDD browning out: plug it straight into the Mac, not through a hub, and try another cable. Check with `diskutil list external` |
 | `I/O error` when the container writes to the drive | Either the volume dropped off the bus, or it is still exFAT. Reformat as APFS |
+| "Storage" in Immich shows the wrong size | See "Correct free space" in section 4. After changing the shim source, delete `shim/statfs-fix.so` and run `make restart` |
 | Nothing starts after plugging the drive in | `make watch-log`; `make doctor` shows whether the LaunchAgent is loaded and whether a manual pause is set |
 
 Full reset (⚠️ deletes the entire library):
